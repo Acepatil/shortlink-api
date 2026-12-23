@@ -1,0 +1,145 @@
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Newer commits cancel older pull request runs. Runs on main queue instead, so a
+# deploy is never cut off halfway.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# Actions are pinned to commit hashes, because tags can be moved. Dependabot updates them.
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Test on SQLite
+        run: pytest
+      - name: Test on Postgres
+        run: pytest
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest_ref: ${{ steps.push.outputs.digest_ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set image name
+        run: echo "IMAGE_REPO=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV" # must be lowercase
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          platforms: linux/amd64
+          provenance: false
+          tags: ${{ env.IMAGE_REPO }}:${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Test the image against Postgres
+        env:
+          IMAGE: ${{ env.IMAGE_REPO }}:${{ github.sha }}
+          API_TOKEN: local-dev-token-0000 # the value in compose.yaml
+          TIMEOUT: "60"
+        run: |
+          docker compose up --detach --no-build
+          bash scripts/smoke_test.sh http://localhost:8000 "$GITHUB_SHA" || { docker compose logs; exit 1; }
+          docker compose down --volumes
+
+      - name: Scan for known vulnerabilities that have a fix
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_REPO }}:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Pushes the image that was just tested. Nothing is rebuilt.
+      - name: Push
+        id: push
+        if: github.event_name == 'push'
+        run: |
+          docker tag "$IMAGE_REPO:$GITHUB_SHA" "$IMAGE_REPO:latest"
+          docker push "$IMAGE_REPO:$GITHUB_SHA"
+          docker push "$IMAGE_REPO:latest"
+          ref="$(docker image inspect "$IMAGE_REPO:$GITHUB_SHA" --format '{{index .RepoDigests 0}}')"
+          echo "digest_ref=$ref" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: image
+    # Skipped until the APP_URL repository variable is set (see README).
+    if: github.event_name == 'push' && vars.APP_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Deploy the image to Render
+        env:
+          HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          IMAGE_REF: ${{ needs.image.outputs.digest_ref }}
+        run: |
+          if [[ -z "$HOOK_URL" ]]; then
+            echo "::error::The RENDER_DEPLOY_HOOK_URL secret is not set"
+            exit 1
+          fi
+          image="$(jq -rn --arg ref "$IMAGE_REF" '$ref | @uri')"
+          curl --fail --silent --show-error --output /dev/null -X POST "$HOOK_URL&imgURL=$image"
+
+      # A deploy hook only starts a deploy. This proves the new commit is live and working.
+      - name: Verify the deployment
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          API_TOKEN: ${{ secrets.PRODUCTION_API_TOKEN }} # optional, enables the write checks
+        run: bash scripts/smoke_test.sh "$APP_URL" "$GITHUB_SHA"

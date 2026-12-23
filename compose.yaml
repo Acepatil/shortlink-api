@@ -1,0 +1,34 @@
+# Local stack. CI also uses it to test the exact image that will be deployed.
+# The credentials here are for local use only.
+services:
+  api:
+    build: .
+    image: ${IMAGE:-shortlink-api:local}
+    ports:
+      - "8000:8000"
+    environment:
+      API_TOKEN: local-dev-token-0000
+      DATABASE_URL: postgresql://shortlink:shortlink@db:5432/shortlink
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: shortlink
+      POSTGRES_PASSWORD: shortlink
+      POSTGRES_DB: shortlink
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U shortlink"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db-data:

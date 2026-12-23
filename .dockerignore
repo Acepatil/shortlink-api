@@ -1,0 +1,8 @@
+# Ignore everything, then allow only what the image needs.
+*
+!requirements.txt
+!alembic.ini
+!entrypoint.sh
+!migrations
+!app
+**/__pycache__

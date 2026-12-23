@@ -1,0 +1,21 @@
+# Render Blueprint: creates the web service and its database.
+services:
+  - type: web
+    name: shortlink-api
+    runtime: image
+    image:
+      # Replace with your own GitHub username and repository, all lowercase.
+      url: ghcr.io/YOUR_GITHUB_USERNAME/shortlink-api:latest
+    plan: free
+    healthCheckPath: /health/ready
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: shortlink-db
+          property: connectionString
+      - key: API_TOKEN
+        generateValue: true
+
+databases:
+  - name: shortlink-db
+    plan: free
