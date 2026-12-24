@@ -1,6 +1,8 @@
 from collections.abc import Iterator
 from datetime import datetime
+from typing import Annotated
 
+from fastapi import Depends
 from sqlalchemy import DateTime, Integer, String, Text, create_engine, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -27,3 +29,6 @@ class Link(Base):
 def get_session() -> Iterator[Session]:
     with SessionLocal() as session:
         yield session
+
+
+DbSession = Annotated[Session, Depends(get_session)]

@@ -4,8 +4,8 @@ services:
     name: shortlink-api
     runtime: image
     image:
-      # Replace with your own GitHub username and repository, all lowercase.
-      url: ghcr.io/YOUR_GITHUB_USERNAME/shortlink-api:latest
+      # Must be all lowercase. If you fork this, use your own username.
+      url: ghcr.io/acepatil/shortlink-api:latest
     plan: free
     healthCheckPath: /health/ready
     envVars:

@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from app import main
+from app.routes import links
 
 URL = "https://example.com/some/page?q=1"
 
@@ -15,7 +15,7 @@ def test_create_returns_short_url(client):
     response = create(client)
     body = response.json()
     assert response.status_code == 201
-    assert len(body["code"]) == main.CODE_LENGTH
+    assert len(body["code"]) == links.CODE_LENGTH
     assert body["short_url"] == f"https://sho.rt/{body['code']}"
     assert body["target_url"] == URL
     assert body["clicks"] == 0
@@ -52,7 +52,7 @@ def test_duplicate_alias_conflicts(client):
 def test_generated_code_collision_is_retried(client, monkeypatch):
     create(client, alias="taken01")
     codes = iter(["taken01", "fresh01"])
-    monkeypatch.setattr(main, "generate_code", lambda: next(codes))
+    monkeypatch.setattr(links, "generate_code", lambda: next(codes))
     response = create(client)
     assert response.status_code == 201
     assert response.json()["code"] == "fresh01"
@@ -60,7 +60,7 @@ def test_generated_code_collision_is_retried(client, monkeypatch):
 
 def test_gives_up_when_every_code_collides(client, monkeypatch):
     create(client, alias="taken01")
-    monkeypatch.setattr(main, "generate_code", lambda: "taken01")
+    monkeypatch.setattr(links, "generate_code", lambda: "taken01")
     assert create(client).status_code == 503
 
 

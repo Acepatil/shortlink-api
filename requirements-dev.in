@@ -1,5 +1,6 @@
 -c requirements.txt
 httpx2
+pre-commit
 pytest
 pytest-cov
 ruff

@@ -1,6 +1,6 @@
 # Shortlink API
 
-![CI/CD](https://github.com/YOUR_GITHUB_USERNAME/shortlink-api/actions/workflows/ci-cd.yml/badge.svg)
+![CI/CD](https://github.com/Acepatil/shortlink-api/actions/workflows/ci-cd.yml/badge.svg)
 
 A URL shortener built to show how a small service gets to production safely: FastAPI and
 Postgres, packaged with Docker, tested with pytest, and deployed by GitHub Actions on every
@@ -23,7 +23,11 @@ Pull requests run everything up to the scan. A failure at any step stops the rel
 
 ## Run it
 
+Needs Docker with the Compose plugin.
+
 ```bash
+git clone https://github.com/Acepatil/shortlink-api.git
+cd shortlink-api
 docker compose up --build
 ```
 
@@ -57,12 +61,26 @@ Needs Python 3.13.
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt -r requirements-dev.txt
-pytest
+pytest                        # all tests, with coverage
+pytest tests/unit --no-cov    # one group: unit, integration or e2e
 ruff check . && ruff format --check .
 ```
 
 Tests use a temporary SQLite database. Set `DATABASE_URL` to run them against Postgres, as
 CI does. Use an empty database, because the tests delete its data.
+
+With `make` installed, `make help` lists shortcuts for these commands.
+
+### Check the data
+
+SQL checks in `app/quality_checks/` look for rows that break a rule, such as negative clicks or
+a target that is not a web address. With the Docker stack running:
+
+```bash
+docker compose exec api python -m app.quality
+```
+
+It exits with 1 if any check finds a problem.
 
 ## Set up auto-deploy
 
@@ -70,7 +88,7 @@ CI does. Use an empty database, because the tests delete its data.
    `main`. The first run builds and publishes the image. The deploy job is skipped for now.
 2. **Make the image public.** On GitHub, open the `shortlink-api` package, then
    Package settings > Change visibility. (To keep it private, add a registry credential in Render.)
-3. **Create the service.** Replace `YOUR_GITHUB_USERNAME` in `render.yaml` and in this README,
+3. **Create the service.** If you forked this project, put your own username in `render.yaml`
    and push. In Render, choose New > Blueprint and select the repository. This creates the web
    service, the database and a random `API_TOKEN`.
 4. **Connect GitHub to Render.** In the repository, under Settings > Secrets and variables > Actions, add:
@@ -116,12 +134,11 @@ with the previous release.
 - Metrics are kept per process, so run one uvicorn worker per container and scale by adding containers.
 - There is no staging environment. Merging to `main` goes straight to production.
 
-## Change dependencies
+## More
 
-Edit `requirements.in` or `requirements-dev.in`, then:
+- [Architecture](docs/architecture.md)
+- [Contributing](CONTRIBUTING.md), including how to change the database or dependencies
+- [Security policy](SECURITY.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
 
-```bash
-pip install uv
-uv pip compile --universal --python-version 3.13 --generate-hashes requirements.in -o requirements.txt
-uv pip compile --universal --python-version 3.13 --generate-hashes requirements-dev.in -o requirements-dev.txt
-```
+Released under the [MIT License](LICENSE).

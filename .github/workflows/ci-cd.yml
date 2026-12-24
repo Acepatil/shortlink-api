@@ -84,6 +84,7 @@ jobs:
         run: |
           docker compose up --detach --no-build
           bash scripts/smoke_test.sh http://localhost:8000 "$GITHUB_SHA" || { docker compose logs; exit 1; }
+          docker compose exec -T api python -m app.quality
           docker compose down --volumes
 
       - name: Scan for known vulnerabilities that have a fix

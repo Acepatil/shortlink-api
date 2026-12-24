@@ -1,15 +1,9 @@
-import json
-import logging
-
 import pytest
 from alembic import command
-from pydantic import ValidationError
 from sqlalchemy.exc import OperationalError
 
-from app.config import Settings
 from app.db import get_session
 from app.main import app
-from app.observability import JsonFormatter
 
 
 class BrokenSession:
@@ -57,25 +51,6 @@ def test_request_id_is_echoed_or_generated(anonymous):
     assert echoed.headers["x-request-id"] == "trace-42"
     replaced = anonymous.get("/health/live", headers={"X-Request-ID": "bad id {}"})
     assert len(replaced.headers["x-request-id"]) == 32
-
-
-def test_logs_are_json():
-    record = logging.makeLogRecord({"msg": "hello", "levelname": "INFO", "fields": {"a": 1}})
-    entry = json.loads(JsonFormatter().format(record))
-    assert entry["message"] == "hello"
-    assert entry["a"] == 1
-
-
-@pytest.mark.parametrize("scheme", ["postgres", "postgresql"])
-def test_postgres_urls_get_the_driver(scheme):
-    settings = Settings(database_url=f"{scheme}://u:p@db/x", api_token="x" * 16)
-    assert settings.database_url == "postgresql+psycopg://u:p@db/x"
-
-
-def test_refuses_to_start_without_a_strong_token(monkeypatch):
-    monkeypatch.setenv("API_TOKEN", "short")
-    with pytest.raises(ValidationError):
-        Settings()
 
 
 def test_models_match_migrations(alembic_config):
